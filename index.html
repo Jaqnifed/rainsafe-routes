@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Train Control v1.3.2 FIXED</title>
+
+<style>
+body { margin:0; background:#111; color:white; text-align:center; }
+canvas { background:#0f172a; display:block; margin:auto; }
+#gameOverScreen {
+  position:absolute; top:0; left:0;
+  width:100%; height:100%;
+  background:rgba(0,0,0,0.9);
+  display:none; justify-content:center;
+  align-items:center; flex-direction:column;
+}
+</style>
+</head>
+
+<body>
+
+<h2>🚆 Train Control v1.2.2</h2>
+
+<div id="scoreUI" style="position:absolute; top:10px; left:10px;">
+  Score: <span id="score">0</span><br>
+  High Score: <span id="highScore">0</span>
+</div>
+
+<canvas id="gameCanvas" width="900" height="600"></canvas>
+
+<div id="gameOverScreen">
+  <h1 id="gameOverText"></h1>
+  <button onclick="location.reload()">Restart</button>
+</div>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+// ---------- SCORE SYSTEM ----------
+let score = 0;
+
+
+// ---------- UPDATE SCORE DISPLAY ----------
+function refreshScore(){
+// ----------
+  const scoreEl = document.getElementById("score");
+  if (scoreEl){
+    scoreEl.innerText = score;
+  }
+// ----------
+}
+// ---------- TIME BONUS ----------
+let lastBonusTime = 0;
+const bonusInterval = 20000; // 20 sec
+
+// load high score from browser
+let highScore = localStorage.getItem("trainHighScore") || 0;
+document.getElementById("highScore").innerText = highScore;
+
+function updateScore(){
+// ----------
+  score++;
+  refreshScore();
+// ----------
+}
+
+// ---------- TRACKS ----------
+const tracks = {
+  main: [{x:100,y:300},{x:300,y:300}],
+  up1: [{x:300,y:300},{x:500,y:200}],
+  down1: [{x:300,y:300},{x:500,y:400}],
+  up2a: [{x:500,y:200},{x:800,y:100}],
+  up2b: [{x:500,y:200},{x:800,y:200}],
+  down2a: [{x:500,y:400},{x:800,y:350}],
+  down2b: [{x:500,y:400},{x:800,y:500}]
+};
+
+// ---------- DESTINATIONS ----------
+const destinations = {
+  up2a: "red",
+  up2b: "yellow",
+  down2a: "green",
+  down2b: "blue"
+};
+
+// ---------- TRAIN SYSTEM ----------
+let trains = [];
+let trainId = 0;
+
+// ---------- SPEED SYSTEM ----------
+let baseSpeed = 0.004;
+let speedMultiplier = 1;
+let lastSpeedIncrease = 0;
+
+function createTrain(){
+// ----------
+  return {
+    id: trainId++,
+    track: "main",
+    t: 0,
+    color: randomColor()
+  };
+// ----------
+}
+
+function randomColor(){
+// ----------
+  const colors = ["red","yellow","green","blue"];
+  return colors[Math.floor(Math.random()*colors.length)];
+// ----------
+}
+
+// spawn first train
+trains.push(createTrain());
+
+// ---------- SPAWN SYSTEM ----------
+let lastSpawnTime = 0;
+const spawnInterval = 5000;
+
+
+
+// ---------- CONTROL ----------
+let hoverTrack = null;
+
+let switches = {
+  first: null,      // main → up1/down1
+  secondUp: null,   // up1 → up2a/up2b
+  secondDown: null  // down1 → down2a/down2b
+};
+
+
+// ---------- DRAW TRACKS ----------
+function drawTracks(){
+// ----------
+  for (let key in tracks){
+
+    if (
+  key === switches.first ||
+  key === switches.secondUp ||
+  key === switches.secondDown
+){
+  ctx.strokeStyle = "lime";
+}
+    else if (key === hoverTrack){
+      ctx.strokeStyle = "#66ff66";
+    }
+    else if (key !== "main"){
+      ctx.strokeStyle = "yellow";
+    }
+    else {
+      ctx.strokeStyle = "white";
+    }
+
+    ctx.lineWidth = 4;
+
+    const pts = tracks[key];
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    ctx.lineTo(pts[1].x, pts[1].y);
+    ctx.stroke();
+  }
+// ----------
+}
+
+
+// ---------- DRAW DESTINATIONS ----------
+function drawDestinations(){
+// ----------
+  for (let key in destinations){
+    const end = tracks[key][1];
+    ctx.fillStyle = destinations[key];
+    ctx.fillRect(end.x-15, end.y-15, 30, 30);
+  }
+// ----------
+}
+
+
+// ---------- DRAW TRAIN ----------
+function drawTrain(train){
+// ----------
+  const pts = tracks[train.track];
+
+  const x = pts[0].x + (pts[1].x - pts[0].x)*train.t;
+  const y = pts[0].y + (pts[1].y - pts[0].y)*train.t;
+
+  const angle = Math.atan2(
+    pts[1].y - pts[0].y,
+    pts[1].x - pts[0].x
+  );
+
+  ctx.fillStyle = train.color;
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate(angle);
+  ctx.fillRect(-10,-10,20,20);
+  ctx.restore();
+// ----------
+}
+
+
+// ---------- UPDATE ----------
+function update(time){
+// ----------
+  if (!time) time = 0;
+
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+refreshScore();
+
+  drawTracks();
+  drawDestinations();
+
+  // SPAWN CONTROL
+  if (time - lastSpawnTime > spawnInterval){
+    trains.push(createTrain());
+    lastSpawnTime = time;
+  }
+
+// ---------- DIFFICULTY SCALING ----------
+if (time - lastSpeedIncrease > 5000){ // every 5 sec
+  speedMultiplier += 0.1;
+  lastSpeedIncrease = time;
+}
+// ---------- TIME BONUS LOGIC ----------
+if (time - lastBonusTime > bonusInterval){
+  score += 15;
+  document.getElementById("score").innerText = score;
+console.log("+15 survival bonus!");
+
+  lastBonusTime = time;
+}
+
+  for (let train of trains){
+
+    train.t += baseSpeed * speedMultiplier;
+
+    // FIRST JUNCTION
+    if (train.track === "main" && train.t > 0.9){
+      if (!switches.first){
+        gameOver("Missed Switch!");
+        return;
+      }
+      train.track = switches.first;
+      train.t = 0;
+    }
+
+    // SECOND JUNCTION
+    // ---------- SECOND JUNCTION ----------
+if (train.track === "up1" && train.t > 0.9){
+  if (!switches.secondUp){
+    gameOver("Missed Switch!");
+    return;
+  }
+  train.track = switches.secondUp;
+  train.t = 0;
+}
+
+if (train.track === "down1" && train.t > 0.9){
+  if (!switches.secondDown){
+    gameOver("Missed Switch!");
+    return;
+  }
+  train.track = switches.secondDown;
+  train.t = 0;
+}
+ 
+
+    // DESTINATION CHECK
+    // ---------- SAFE DESTINATION CHECK ----------
+if (train.t >= 1){
+
+  // Only act if it's ACTUALLY a final track
+  if (destinations.hasOwnProperty(train.track)){
+
+    if (destinations[train.track] !== train.color){
+      gameOver("Wrong Routing!");
+      return;
+    } else {
+updateScore();
+      train.done = true;
+    }
+
+  } else {
+    // Not a destination → DO NOTHING
+    // Let junction logic handle next move
+  }
+}
+
+    drawTrain(train);
+  }
+
+  trains = trains.filter(t => !t.done);
+
+  requestAnimationFrame(update);
+// ----------
+}
+
+
+// ---------- INPUT ----------
+canvas.addEventListener("mousemove",(e)=>{
+// ----------
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+
+  hoverTrack = null;
+
+  for (let key of Object.keys(tracks)){
+    if (key === "main") continue;
+
+    if (isNearTrack(mx,my,tracks[key])){
+      hoverTrack = key;
+    }
+  }
+// ----------
+});
+
+canvas.addEventListener("click",()=>{
+// ----------
+  if (hoverTrack){
+    if (hoverTrack === "up1" || hoverTrack === "down1"){
+  switches.first = hoverTrack;
+}
+
+if (hoverTrack === "up2a" || hoverTrack === "up2b"){
+  switches.secondUp = hoverTrack;
+}
+
+if (hoverTrack === "down2a" || hoverTrack === "down2b"){
+  switches.secondDown = hoverTrack;
+}
+  }
+// ----------
+});
+
+
+// ---------- HIT DETECTION ----------
+function isNearTrack(px, py, track){
+// ----------
+  const [p1,p2] = track;
+
+  const A = px - p1.x;
+  const B = py - p1.y;
+  const C = p2.x - p1.x;
+  const D = p2.y - p1.y;
+
+  const dot = A*C + B*D;
+  const len_sq = C*C + D*D;
+  let param = dot / len_sq;
+
+  if (param < 0) param = 0;
+  else if (param > 1) param = 1;
+
+  const xx = p1.x + param * C;
+  const yy = p1.y + param * D;
+
+  const dx = px - xx;
+  const dy = py - yy;
+
+  return Math.sqrt(dx*dx + dy*dy) < 20;
+// ----------
+}
+
+
+// ---------- GAME OVER ----------
+function gameOver(msg){
+// ----------
+  // update high score
+  if (score > highScore){
+    highScore = score;
+    localStorage.setItem("trainHighScore", highScore);
+  }
+
+  document.getElementById("highScore").innerText = highScore;
+
+  document.getElementById("gameOverText").innerText = msg;
+  document.getElementById("gameOverScreen").style.display = "flex";
+// ----------
+}
+
+// ---------- START ----------
+requestAnimationFrame(update);
+
+</script>
+
+</body>
+</html>
